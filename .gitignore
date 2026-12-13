@@ -1,0 +1,7 @@
+# STM32CubeIDE 빌드 결과물과 개인 설정
+DOS769/Debug/
+DOS769/Release/
+DOS769/.settings/
+DOS769/*.launch
+.metadata/
+RemoteSystemsTempFiles/
