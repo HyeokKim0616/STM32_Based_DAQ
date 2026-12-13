@@ -41,6 +41,7 @@ static cell_t    text[MAX_ROWS][MAX_COLS];
 static int       ready;
 
 static int       cursor_on;       /* 지금 커서가 화면에 그려져 있나 */
+static int       cursor_h = 2;    /* 커서 높이(픽셀): 2 = 밑줄, 16 = 꽉 찬 블록 */
 static uint32_t  cursor_tick;
 
 /* (col,row) 칸 하나를 프레임버퍼에 그립니다 */
@@ -63,13 +64,13 @@ static void draw_cell(int col, int row)
     }
 }
 
-/* 커서: 글자 칸 아래쪽 2줄을 글자색으로 칠했다 지웠다 합니다 (DOS의 밑줄 커서) */
+/* 커서: 글자 칸 아래쪽 cursor_h줄(기본 2줄)을 글자색으로 칠했다 지웠다 합니다 (DOS의 밑줄 커서) */
 static void draw_cursor(int show)
 {
     if (show) {
         uint32_t color = palette[text[cy][cx].attr & 0x0F];
-        uint32_t *p = fb + (cy * FONT_H + FONT_H - 2) * fb_w + cx * FONT_W;
-        for (int y = 0; y < 2; y++, p += fb_w)
+        uint32_t *p = fb + (cy * FONT_H + FONT_H - cursor_h) * fb_w + cx * FONT_W;
+        for (int y = 0; y < cursor_h; y++, p += fb_w)
             for (int x = 0; x < FONT_W; x++)
                 p[x] = color;
     } else {
@@ -214,4 +215,15 @@ void console_poll(void)
         cursor_tick = now;
         draw_cursor(!cursor_on);
     }
+}
+
+void console_set_cursor(int height)
+{
+    if (height < 1) height = 1;
+    if (height > FONT_H) height = FONT_H;
+    if (!ready) { cursor_h = height; return; }
+    hide_cursor();
+    cursor_h = height;
+    draw_cursor(1);
+    cursor_tick = HAL_GetTick();
 }

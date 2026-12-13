@@ -1,5 +1,5 @@
 /*
- * main.c - DOS769 부트 코드 (0~1단계)
+ * main.c - DOS769 부트 코드 (0~2단계)
  *
  * 전원이 켜지면 이 순서로 진행됩니다.
  *   startup_stm32f769xx.s  : 스택 설정, 변수 초기화(.data/.bss) 후 main() 호출
@@ -10,10 +10,13 @@
 #include "main.h"
 #include "console.h"
 #include "uart.h"
+#include "keyboard.h"
+#include "readline.h"
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
-#define LINE_MAX  80
+#define LINE_MAX  76   /* 프롬프트 4칸 + 76칸 = PC 터미널 80칸 안에 들어가게 */
 
 static void MPU_Config(void);
 static void CPU_CACHE_Enable(void);
@@ -21,6 +24,7 @@ static void SystemClock_Config(void);
 static void print_banner(void);
 static void prompt(void);
 static void heartbeat(void);
+static void key_test(void);
 
 int main(void)
 {
@@ -37,7 +41,9 @@ int main(void)
     BSP_LED_Init(LED_GREEN);
     BSP_LED_Init(LED_RED);
     uart_init(115200);
-    printf("\n[boot] UART ready\n");   /* 아직 LCD가 없으니 PC 터미널에만 나옵니다 */
+    printf("\n[boot] UART ready, RX interrupt on\n");   /* 아직 LCD가 없으니 PC 터미널에만 나옵니다 */
+    kbd_init();
+    HAL_DBGMCU_EnableDBGSleepMode();   /* __WFI()로 잠든 동안에도 디버거 연결 유지 */
 
     /* 3) LCD 초기화: SDRAM, DSI, LTDC 설정은 ST의 BSP 드라이버가 해 줍니다.
      *    LCD 컨트롤러 칩(NT35510 / OTM8009A)도 BSP가 자동으로 알아냅니다. */
@@ -52,39 +58,63 @@ int main(void)
     /* 4) 텍스트 콘솔 시작. 이제부터 printf는 LCD와 UART에 동시에 나옵니다. */
     console_init((uint32_t *)LCD_FB_START_ADDRESS, BSP_LCD_GetXSize(), BSP_LCD_GetYSize());
     print_banner();
-    prompt();
 
-    /* 5) 메인 루프: 키 입력을 받아 한 줄을 만듭니다.
-     *    (명령 해석은 3단계 "셸"에서 만들 예정이라 지금은 어떤 명령이든 에러를 냅니다) */
+    /* 5) 메인 루프: 한 줄을 받아서 처리합니다.
+     *    readline()이 키를 기다리는 동안 kbd_idle_hook()이 LED와 커서를 깜빡입니다.
+     *    명령 해석은 3단계 "셸"에서 만들 예정이라 지금은 KEYTEST 하나만 압니다. */
     char line[LINE_MAX + 1];
-    int  len = 0;
 
     while (1) {
-        heartbeat();
-        console_poll();
-
-        int c = uart_getc();
-        if (c < 0)
+        prompt();
+        if (readline(line, sizeof(line)) <= 0)
             continue;
 
-        if (c == '\r' || c == '\n') {
-            printf("\n");
-            line[len] = '\0';
-            (void)line;   /* 3단계에서 이 줄을 명령어로 해석합니다 */
-            if (len > 0)
-                printf("Bad command or file name\n");
-            len = 0;
-            prompt();
-        } else if (c == '\b' || c == 0x7F) {      /* 백스페이스 (터미널에 따라 0x7F) */
-            if (len > 0) {
-                len--;
-                printf("\b \b");                  /* 왼쪽으로, 공백으로 지우고, 다시 왼쪽으로 */
-            }
-        } else if (c >= 0x20 && c < 0x7F && len < LINE_MAX) {
-            line[len++] = (char)c;
-            putchar(c);                           /* 에코: 친 글자를 화면에 보여 주기 */
-        }
+        const char *cmd = line;
+        while (*cmd == ' ')
+            cmd++;
+        if (strcasecmp(cmd, "KEYTEST") == 0)
+            key_test();
+        else if (*cmd)
+            printf("Bad command or file name\n");
     }
+}
+
+/* 키보드가 기다리는 동안 할 일 (keyboard.c의 weak 함수를 대신함) */
+void kbd_idle_hook(void)
+{
+    heartbeat();
+    console_poll();
+}
+
+/* KEYTEST: 누른 키의 코드를 보여 줍니다. BIOS INT 16h가 돌려주던 AX 값과 같은 형식입니다. */
+static void key_test(void)
+{
+    uart_stats_t st;
+
+    printf("Press keys to see their codes. Press Esc twice to quit.\n");
+    printf("  AX     scan  ascii  key\n");
+
+    int esc = 0;
+    while (esc < 2) {
+        uint16_t k = kbd_get();
+        uint8_t  a = KEY_ASCII(k);
+        const char *name = kbd_key_name(k);
+
+        printf("  %04X   %02X    %02X     ", k, KEY_SCAN(k), a);
+        console_set_attr(CON_ATTR(CON_YELLOW, CON_BLACK));
+        if (name)
+            printf("%s", name);
+        else
+            printf("'%c'", a);
+        console_set_attr(CON_ATTR(CON_LIGHTGRAY, CON_BLACK));
+        printf("\n");
+
+        esc = (k == KEY_ESC) ? esc + 1 : 0;
+    }
+
+    uart_get_stats(&st);
+    printf("UART: %lu bytes received, %lu dropped, %lu overrun, peak %lu/%d\n",
+           st.received, st.dropped, st.overrun, st.peak, UART_RX_BUF_SIZE);
 }
 
 static void print_banner(void)
@@ -98,6 +128,8 @@ static void print_banner(void)
     printf("RAM     : 512 KB internal SRAM, 16 MB SDRAM\n");
     printf("Display : %lu x %lu, text console %d x %d\n",
            BSP_LCD_GetXSize(), BSP_LCD_GetYSize(), console_cols(), console_rows());
+    printf("Keyboard: USART1 RX interrupt -> %d B ring buffer -> %d key buffer\n",
+           UART_RX_BUF_SIZE, KBD_BUF_KEYS);
     printf("\n");
 
     /* 16색 팔레트 시험: DOS 시절 색 번호 0~15 */
@@ -109,7 +141,8 @@ static void print_banner(void)
     console_set_attr(CON_ATTR(CON_LIGHTGRAY, CON_BLACK));
     printf("\n\n");
 
-    printf("Type something on the PC terminal (115200 8N1).\n\n");
+    printf("Type on the PC terminal (115200 8N1). Left/Right, Home/End, Ins/Del,\n");
+    printf("Up/Down (history) and F3 edit the line. Type KEYTEST to see key codes.\n\n");
 }
 
 static void prompt(void)

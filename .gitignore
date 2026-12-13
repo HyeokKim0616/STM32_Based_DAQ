@@ -5,3 +5,4 @@ DOS769/.settings/
 DOS769/*.launch
 .metadata/
 RemoteSystemsTempFiles/
+tests/host/test_input
