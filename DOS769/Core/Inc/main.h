@@ -11,7 +11,7 @@
 #include "stm32f769i_discovery_lcd.h"
 
 #define DOS769_NAME     "DOS769"
-#define DOS769_VERSION  "0.1"
+#define DOS769_VERSION  "0.2"
 
 void Error_Handler(void);
 

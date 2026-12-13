@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include "console.h"
 #include "uart.h"
+#include "keyboard.h"
 
 int _write(int fd, char *buf, int len)
 {
@@ -22,15 +23,24 @@ int _write(int fd, char *buf, int len)
     return len;
 }
 
+/* scanf(), getchar()가 부르는 함수: 키보드에서 글자를 받습니다.
+ * 최소 한 글자는 기다리고, 그 뒤로 이미 와 있는 글자만 더 가져갑니다.
+ * 화살표 같은 특수 키(ASCII 0)는 글자가 아니므로 건너뜁니다. */
 int _read(int fd, char *buf, int len)
 {
     (void)fd;
     int n = 0;
+    uint16_t k;
+
     while (n < len) {
-        int c = uart_getc();
-        if (c < 0)
+        if (n == 0)
+            k = kbd_get();
+        else if (!kbd_try_get(&k))
             break;
-        buf[n++] = (char)c;
+        uint8_t c = KEY_ASCII(k);
+        if (c == 0)
+            continue;
+        buf[n++] = (c == '\r') ? '\n' : (char)c;
     }
     return n;
 }

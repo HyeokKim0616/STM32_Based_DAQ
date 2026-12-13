@@ -115,5 +115,5 @@ Write-Through라서 CPU가 쓴 값이 SDRAM에도 바로 써지므로, LTDC가 �
 
 ## 7. 다음 단계
 
-- **2단계**: UART 수신 인터럽트와 링 버퍼 (글자를 놓치지 않는 키보드 입력)
+- **2단계**: UART 수신 인터럽트와 링 버퍼 (글자를 놓치지 않는 키보드 입력) → [02-keyboard-input.md](02-keyboard-input.md)
 - **3단계**: COMMAND.COM 같은 셸 (`VER`, `CLS`, `ECHO`, `MEM`, `HELP`)

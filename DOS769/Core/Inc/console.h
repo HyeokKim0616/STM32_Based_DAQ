@@ -34,6 +34,9 @@ void console_goto(int col, int row);
 int  console_cols(void);
 int  console_rows(void);
 
+/* 커서 높이(픽셀, 1~16). 2 = 밑줄(기본), 8 = 반 블록 (DOS의 삽입 모드 커서) */
+void console_set_cursor(int height);
+
 /* 메인 루프에서 자주 불러 주면 커서가 깜빡입니다 */
 void console_poll(void);
 
